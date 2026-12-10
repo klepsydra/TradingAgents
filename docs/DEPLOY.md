@@ -34,3 +34,4 @@ curl -sI https://tradingagents.quiltyapp.com/healthz
 - `.env` — LLM API keys (mode 0600, gitignored)
 - `AGENTROBIN_ROOT` — bridge to FakeBroker / Schwab / RH
 - `TRADINGAGENTS_SITE_AUTH=sso` (or `disabled` for local-only)
+- Mac MLX OpenAI-compatible fallback when cloud OpenAI is 401: see `docs/MLX_LOCAL_LLM.md` (`TRADINGAGENTS_MLX_*`)

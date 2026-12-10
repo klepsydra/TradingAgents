@@ -44,6 +44,14 @@ from tradingagents.market_compare.render import (
     render_report_compare_banner,
 )
 from tradingagents.market_compare import source_registry as compare_sources
+from tradingagents.llm_clients.mlx_fallback import (
+    AUTH_BLOCKER,
+    FALLBACK_ACTIVE,
+    FALLBACK_NOTE,
+    llm_endpoint_health,
+    maybe_apply_mlx_fallback,
+)
+from tradingagents.llm_clients.provider_errors import summarize_run_failure
 from tradingagents.site_run_limits import (
     DEFAULT_MAX_ANALYSES_PER_TICKER_DAY,
     run_day_key,
@@ -229,7 +237,7 @@ def summarize_run(run: dict) -> dict:
         "rating": run.get("rating"),
         "conclusion": (run.get("conclusion") or "")[:280],
         "date": run.get("date"),
-        "error": (run.get("error") or "")[:200] or None,
+        "error": (run.get("error") or "")[:800] or None,
         "has_report": bool(run.get("report_html") or run.get("report_md")),
         "report_url": run.get("report_url") or report_path,
         "run_url": f"/runs/{run_id}" if run_id else None,
@@ -393,7 +401,7 @@ def enrich_run_artifacts(run: dict, *, started_monotonic: float | None = None) -
         run["conclusion"] = (paras[0] if paras else decision_text.strip())[:1200]
         run["decision"] = decision_text[-20000:]
     elif run.get("error"):
-        run["conclusion"] = str(run["error"])[:500]
+        run["conclusion"] = str(run["error"])[:4000]
 
 
 def _env_blank(env: dict[str, str], key: str) -> bool:
@@ -435,7 +443,8 @@ def load_site_env() -> dict[str, str]:
     ):
         if _env_blank(env, key):
             env[key] = value
-    return env
+    # When the cloud OpenAI key is dead (401), prefer Mac MLX over a doomed run.
+    return maybe_apply_mlx_fallback(env)
 
 
 def analyze_cli_argv() -> list[str]:
@@ -522,6 +531,22 @@ def queue_analyze(
         run["status"] = "running"
         run["started_at"] = iso_now()
         save_run(run)
+        site_env = load_site_env()
+        if site_env.get(FALLBACK_ACTIVE):
+            run["llm_fallback"] = {
+                "provider": site_env.get("TRADINGAGENTS_LLM_PROVIDER"),
+                "backend_url": site_env.get("TRADINGAGENTS_LLM_BACKEND_URL"),
+                "model": site_env.get("TRADINGAGENTS_DEEP_THINK_LLM"),
+                "note": site_env.get(FALLBACK_NOTE),
+            }
+        if site_env.get(AUTH_BLOCKER):
+            run["status"] = "failed"
+            run["exit_code"] = 1
+            run["error"] = site_env[AUTH_BLOCKER]
+            run["finished_at"] = iso_now()
+            enrich_run_artifacts(run)
+            save_run(run)
+            return
         cmd = [
             *analyze_cli_argv(),
             "--ticker",
@@ -565,7 +590,7 @@ def queue_analyze(
                 cwd=str(ROOT),
                 capture_output=True,
                 text=True,
-                env=load_site_env(),
+                env=site_env,
                 timeout=int(os.environ.get("TRADINGAGENTS_ANALYZE_TIMEOUT", "1800")),
                 check=False,
             )
@@ -574,10 +599,24 @@ def queue_analyze(
             run["exit_code"] = proc.returncode
             run["status"] = "ok" if proc.returncode == 0 else "failed"
             if proc.returncode != 0:
-                run["error"] = (proc.stderr or proc.stdout or "failed")[-2000:]
+                run["error"] = summarize_run_failure(
+                    error=(proc.stderr or proc.stdout or "failed")[-4000:],
+                    stderr=proc.stderr,
+                    stdout=proc.stdout,
+                    provider=site_env.get("TRADINGAGENTS_LLM_PROVIDER"),
+                    api_key=site_env.get("OPENAI_API_KEY")
+                    or site_env.get("OPENAI_COMPATIBLE_API_KEY"),
+                    fallback_note=site_env.get(FALLBACK_NOTE),
+                )
         except Exception as exc:  # noqa: BLE001
             run["status"] = "failed"
-            run["error"] = str(exc)
+            run["error"] = summarize_run_failure(
+                error=str(exc),
+                provider=site_env.get("TRADINGAGENTS_LLM_PROVIDER"),
+                api_key=site_env.get("OPENAI_API_KEY")
+                or site_env.get("OPENAI_COMPATIBLE_API_KEY"),
+                fallback_note=site_env.get(FALLBACK_NOTE),
+            )
         finally:
             if portfolio_path is not None:
                 try:
@@ -781,6 +820,7 @@ class Handler(BaseHTTPRequestHandler):
         qs = urllib.parse.parse_qs(parsed.query)
 
         if path == "/healthz":
+            llm = llm_endpoint_health()
             self._json(
                 {
                     "ok": True,
@@ -788,6 +828,7 @@ class Handler(BaseHTTPRequestHandler):
                     "at": iso_now(),
                     "timezone": market_tz_name(),
                     "local_now": format_local(iso_now()),
+                    "llm": llm,
                 }
             )
             return
