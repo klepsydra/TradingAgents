@@ -20,7 +20,7 @@ from urllib.parse import urljoin
 from .provider_errors import fingerprint_api_key
 
 DEFAULT_MLX_BASE_URL = "http://macminim4pro.brill-bicolor.ts.net:8080/v1"
-DEFAULT_MLX_MODEL = "huihui-ai/Huihui-gemma-4-12B-it-abliterated"
+DEFAULT_MLX_MODEL = "/Users/master/mlx-heretic/gemma-4-12b-abliterated-4bit"
 
 # Env keys written when fallback engages (also readable by site_server).
 FALLBACK_ACTIVE = "TRADINGAGENTS_MLX_FALLBACK_ACTIVE"
