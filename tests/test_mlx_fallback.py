@@ -28,7 +28,7 @@ def test_switches_to_mlx_on_401():
         "TRADINGAGENTS_MLX_FALLBACK": "1",
         "TRADINGAGENTS_MLX_BASE_URL": "http://mac.example:8080/v1",
         "TRADINGAGENTS_MLX_API_KEY": "sk-mlx-secret",
-        "TRADINGAGENTS_MLX_MODEL": "huihui-ai/Huihui-gemma-4-12B-it-abliterated",
+        "TRADINGAGENTS_MLX_MODEL": "/Users/master/mlx-heretic/gemma-4-12b-abliterated-4bit",
         "TRADINGAGENTS_DEEP_THINK_LLM": "gpt-6-sol",
     }
     with (
@@ -40,7 +40,7 @@ def test_switches_to_mlx_on_401():
     assert out["TRADINGAGENTS_LLM_PROVIDER"] == "openai_compatible"
     assert out["TRADINGAGENTS_LLM_BACKEND_URL"] == "http://mac.example:8080/v1"
     assert out["OPENAI_COMPATIBLE_API_KEY"] == "sk-mlx-secret"
-    assert out["TRADINGAGENTS_DEEP_THINK_LLM"].startswith("huihui-ai/")
+    assert "gemma-4-12b-abliterated-4bit" in out["TRADINGAGENTS_DEEP_THINK_LLM"]
     assert mf.AUTH_BLOCKER not in out
 
 
